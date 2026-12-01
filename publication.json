@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:03.976911+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:44:53.885267+00:00",
+    "coverArtUpdatedAt": "2026-12-01T20:28:00.798723+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:44:53.875016+00:00",
+      "deployedAt": "2026-12-01T20:28:00.787944+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Draw cards, form sets and runs, and lay off cards onto existing melds to empty your hand first.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:44:54.190Z",
-  "sourceCommit": "78b97c59a326eb55de7b7d9675371e70e57687eb",
-  "bytesReceived": 12296795,
-  "archiveSha256": "4ce3170a647d5e60ac01c62428f7f6e913d147ac90b9ab69f1732b4e302fbbb4",
+  "publishedAt": "2026-12-01T20:28:00.994Z",
+  "sourceCommit": "f4064304867892d89dcd8bec40fabb8abd5d7a6a",
+  "bytesReceived": 12295643,
+  "archiveSha256": "6d752f15e3cdc97cd3c0559250775bc07ccfc55c545d8506d80b7be7c307c78c",
   "indexSha256": "20ad07b6a16bc9ab0833c00522b7f3f3155e674b68688dfe3cce304939aa4935",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 12296795,
+    "bytesReceived": 12295643,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
