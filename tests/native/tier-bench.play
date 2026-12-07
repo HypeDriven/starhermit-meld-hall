@@ -5,7 +5,6 @@ frames 10
 click =Journey 1/40
 until 300 Draw deck
 frames 120
-measure start
 until 4000 Your turn — draw
 frames 10
 frames 5
@@ -27,4 +26,8 @@ click =Discard
 frames 10
 until 4000 Your turn — draw
 frames 300
-measure stop
+click =Pause
+until 60 Resume
+click =Leave match
+until 120 Daily Challenge
+frames 10

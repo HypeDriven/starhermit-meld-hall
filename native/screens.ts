@@ -42,14 +42,14 @@ import { frame } from "starhermit:engine";
 import { bindings, requestRebind } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
-import { Content, Rules, Store } from "./classic.ts";
+import { Content, Rules, Store, type Breakdown } from "./classic.ts";
 import { N, S, T } from "./i18n.ts";
 import * as audio from "./audio.ts";
 import * as platform from "./platform.ts";
 import * as render from "./render.ts";
 import {
-  DIFFICULTIES, PLAYERS, TARGETS, app, closeOverlay, copyInvite, dailyDay, doDiscard, doDraw, doHint, doLayoff, doMeld, doUndo,
-  helpBack, hudRects, later, leaderboardLine, leaveMatch, legal, nameFor, objectiveText, openOverlay, overlay, pickMode, progress,
+  DECKS, DIFFICULTIES, JOKERS, PLAYERS, RULESETS, TARGETS, app, closeOverlay, copyInvite, dailyDay, doDiscard, doDraw, doDrawDeep, doHint, doKnock, doLayoff, doMeld, doUndo,
+  helpBack, hudRects, later, leaderboardLine, leaveMatch, leagueLine, resumeMatch, savedMatch, legal, nameFor, objectiveText, openOverlay, overlay, pickMode, progress,
   replayLast, resultsHeadline, resultsNext, show, showHelp, showModeSelect, signIn, startDaily, startJourney, startLearn,
   startPendingMode, toggleCard, view, type ModeId,
 } from "./main.ts";
@@ -123,6 +123,8 @@ function drawScreensImmediate(): void {
   switch (app.screen) {
     case "title": titleBackdrop(); page("title", L, titleScreen); break;
     case "mode": backdrop("title-plain"); page("mode", L, modeScreen); break;
+    case "history": backdrop("title-plain"); page("history", L, historyScreen); break;
+    case "hand": backdrop("title-plain"); page("hand", L, handScreen); break;
     case "help": backdrop(app.session ? "wash" : "title-plain"); page("help", L, helpScreen, 760); break;
     case "results": backdrop("wash"); page("results", L, resultsScreen); break;
     case "play": playScreen(L); break;
@@ -198,9 +200,11 @@ function titleScreen(w: number): void {
     para(T("Draw, meld sets and runs, lay off, discard — keep your deadwood low."), w, "muted-center", "tagline");
   }, { spacing: 10, width: w, align: "center" });
   ui.column("title-menu", () => {
+    if (savedMatch()) button({ id: "btn-resume-match", text: T("Resume match"), style: "btn-primary", act: resumeMatch }, w);
     button({ id: "btn-play", text: T("Play"), style: "btn-primary", act: () => showModeSelect("practice") }, w);
     badgeButton({ id: "btn-daily", text: T("Daily Challenge"), act: startDaily }, dailyDay(), w);
     badgeButton({ id: "btn-journey", text: T("Journey"), act: startJourney }, `${progress().journeyUnlocked}/${Content.STAGES.length}`, w);
+    button({ id: "btn-history", text: T("Hand History"), act: () => show("history", "btn-history-back") }, w);
     button({ id: "btn-learn", text: T("Learn"), act: () => { app.pendingMode = "learn"; startLearn(); } }, w);
     button({ id: "btn-help", text: T("How to Play"), act: () => showHelp("title") }, w);
     button({ id: "btn-settings", text: T("Settings"), act: () => openOverlay("settings") }, w);
@@ -214,6 +218,7 @@ const MODES: { id: ModeId; name: string; desc: string; ranked: boolean; minutes:
   { id: "practice", name: N("Practice"), desc: N("Custom game vs the hall AI. Undo allowed, unranked."), ranked: false, minutes: "5–10" },
   { id: "journey", name: N("Journey"), desc: N("Forty authored stages, one new idea at a time, mastery every fifth."), ranked: false, minutes: "5–15" },
   { id: "daily", name: N("Daily"), desc: N("One shared seed and ruleset per UTC day. Ranked."), ranked: true, minutes: "10" },
+  { id: "league", name: N("League"), desc: N("Climb five leagues: each tier's hall AI plays sharper. Two match wins promote you, two losses drop you."), ranked: false, minutes: "5–10" },
   { id: "challenge", name: N("Challenge"), desc: N("Constrained goals: turn limits, deadwood targets, crowded tables."), ranked: false, minutes: "5–10" },
   { id: "learn", name: N("Learn"), desc: N("Interactive lessons. One rule at a time; you perform each action."), ranked: false, minutes: "2" },
 ];
@@ -247,6 +252,12 @@ function modeScreen(w: number, L: Layout): void {
   } else ui.column("mode-list", () => { for (const m of MODES) modeBtn(m, w); }, { spacing: 12, width: w });
   const cur = MODES.find((m) => m.id === app.pendingMode)!;
   para(app.modeDetailFull ? modeDetail(cur) : T(cur.desc), w, "muted", "mode-detail");
+  if (app.pendingMode === "league") para(leagueLine(), w, "body", "league-line");
+  ui.row("mode-btns", () => {
+    button({ id: "btn-mode-back", text: T("Back"), act: () => show("title", "btn-play") });
+    ui.spacer();
+    button({ id: "btn-mode-start", text: T("Start"), style: "btn-primary", act: startPendingMode });
+  }, { width: w, align: "center" });
   if (app.pendingMode === "practice") {
     const cols = w >= 480 ? 3 : 1;
     const fw = cols === 3 ? (w - 24) / 3 : w;
@@ -255,17 +266,17 @@ function modeScreen(w: number, L: Layout): void {
       field("opt-target", T("Target score"), app.practice.target, TARGETS.map(String), fw, (i) => { app.practice.target = i; });
       field("opt-difficulty", T("AI difficulty"), app.practice.difficulty, DIFFICULTIES.map((d) => T(d)), fw, (i) => { app.practice.difficulty = i; });
     };
-    if (cols === 3) ui.row("mode-options", fields, { spacing: 12, width: w });
-    else ui.column("mode-options", fields, { spacing: 12, width: w });
+    const rules = (): void => {
+      field("opt-ruleset", T("Rules"), app.practice.ruleset, RULESETS.map((d) => T(d)), fw, (i) => { app.practice.ruleset = i; });
+      field("opt-jokers", T("Jokers"), app.practice.jokers, JOKERS.map((d) => T(d)), fw, (i) => { app.practice.jokers = i; });
+      field("opt-deck", T("Deck"), app.practice.deck, DECKS.map((d) => T(d)), fw, (i) => { app.practice.deck = i; });
+    };
+    if (cols === 3) ui.column("mode-options", () => { ui.row("mode-options-a", fields, { spacing: 12, width: w }); ui.row("mode-options-b", rules, { spacing: 12, width: w }); }, { spacing: 12, width: w });
+    else ui.column("mode-options", () => { fields(); rules(); }, { spacing: 12, width: w });
   }
   if (app.pendingMode === "challenge") {
     field("opt-challenge", T("Challenge"), app.challenge, Content.CHALLENGES.map((c) => T(c.title)), w, (i) => { app.challenge = i; });
   }
-  ui.row("mode-btns", () => {
-    button({ id: "btn-mode-back", text: T("Back"), act: () => show("title", "btn-play") });
-    ui.spacer();
-    button({ id: "btn-mode-start", text: T("Start"), style: "btn-primary", act: startPendingMode });
-  }, { width: w, align: "center" });
 }
 
 // ------------------------------------------------------------------ how to play
@@ -384,15 +395,27 @@ function playScreen(L: Layout): void {
   const meldOk = sel.length >= 3 && lg.some((a) => a.type === "meld" && a.cards.length === sel.length && a.cards.every((c) => sel.includes(c)));
   const layOk = sel.length === 1 && lg.some((a) => a.type === "layoff" && a.card === sel[0]);
   const keyHint = (a: string): string | undefined => (L.short ? undefined : keysFor(a));
+  const ginGame = s.state.rules?.ruleset === "gin";
+  const knockOk = sel.length === 1 && lg.some((a) => a.type === "knock" && a.card === sel[0]);
+  const deep = lg.find((a) => a.type === "draw" && a.index !== undefined);
   let tray: Btn[] = [
     { id: "act-draw-deck", text: T("Draw deck"), style: "btn-tray", key: keyHint("draw_deck"), disabled: !lg.some((a) => a.type === "draw" && a.source === "deck"), act: () => doDraw("deck") },
     { id: "act-draw-discard", text: T("Take discard"), style: "btn-tray", key: keyHint("draw_discard"), disabled: !lg.some((a) => a.type === "draw" && a.source === "discard"), act: () => doDraw("discard") },
-    { id: "act-meld", text: T("Meld"), style: "btn-tray", key: keyHint("meld"), disabled: !meldOk, act: doMeld },
-    { id: "act-layoff", text: T("Lay off"), style: "btn-tray", key: keyHint("layoff"), disabled: !layOk, act: () => doLayoff() },
+    ...(ginGame
+      ? [{ id: "act-knock", text: T("Knock"), style: "btn-tray", key: keyHint("meld"), disabled: !knockOk, act: doKnock } as Btn]
+      : [
+        { id: "act-meld", text: T("Meld"), style: "btn-tray", key: keyHint("meld"), disabled: !meldOk, act: doMeld } as Btn,
+        { id: "act-layoff", text: T("Lay off"), style: "btn-tray", key: keyHint("layoff"), disabled: !layOk, act: () => doLayoff() } as Btn,
+      ]),
     { id: "act-discard", text: T("Discard"), style: "btn-tray", key: keyHint("discard"), disabled: !(sel.length === 1 && has("discard")), act: doDiscard },
     { id: "act-undo", text: T("Undo"), style: "btn-tray", key: keyHint("undo"), disabled: !live || !s.allowUndo || s.undoStack.length === 0, act: doUndo },
     { id: "act-hint", text: T("Hint"), style: "btn-tray", key: keyHint("hint"), disabled: lg.length === 0, act: doHint },
   ];
+  // Rummy 500: the deepest pile card that could be used at once, taken with every card above it
+  if (deep && deep.type === "draw" && deep.index !== undefined) {
+    const index = deep.index;
+    tray.splice(2, 0, { id: "act-draw-deep", text: T("Take from {card}", { card: Rules.cardName(s.state.discardPile[index]!) }), style: "btn-tray", disabled: false, act: () => doDrawDeep(index) });
+  }
   // Left-handed controls: the tray's order mirrored (the old option was stored but changed nothing).
   if (app.settings.leftHanded) tray = tray.slice().reverse();
   if (!live) tray = tray.map((b) => ({ ...b, disabled: true }));
@@ -484,8 +507,9 @@ function handCard(c: number, i: number, cs: typeof CARD, live: boolean): void {
   const red = suit === 1 || suit === 2;
   const hc = ui.preferences().highContrast;
   const color = token(red ? "red-suit" : "black-suit", false, app.settings.colorPalette);
-  const rank = Rules.RANKS[Rules.rankOf(c)]!, glyph = Rules.SUIT_GLYPHS[suit]!;
-  const label = T("{card}, value {value}", { card: Rules.cardName(c), value: Rules.cardValue(c) });
+  const joker = Rules.isJoker(c);
+  const rank = joker ? "★" : Rules.RANKS[Rules.rankOf(c)]!, glyph = joker ? "J" : Rules.SUIT_GLYPHS[suit]!;
+  const label = T("{card}, value {value}", { card: joker ? T("Joker") : Rules.cardName(c), value: Rules.cardValue(c) });
   const res = ui.id(`card-${i}`).widget(label, {
     role: "toggle", checked: selected, disabled: !live, size: { width: cs.w, height: cs.h },
     draw: (r, ws) => {
@@ -541,7 +565,78 @@ function statusRail(w: number, live: boolean): void {
   }
 }
 
-// ------------------------------------------------------------------ results
+// ------------------------------------------------------------------ hand history and results
+function historyScreen(w: number): void {
+  heading("h2", T("Hand History"), w, "history-h");
+  button({ id: "btn-history-back", text: T("Back"), act: () => show("title", "btn-history") }, w);
+  const stats = platform.modeStats();
+  const played = MODES.filter((m) => stats[m.id]);
+  if (played.length) {
+    heading("h3", T("Statistics"), w, "stats-h");
+    for (const m of played) {
+      const r = stats[m.id]!;
+      para(`${T(m.name)} — ${T("{hands} hands · {goOuts} go-outs · {points} points · average deadwood {avg}", { hands: r.hands, goOuts: r.goOuts, points: r.points, avg: (r.deadwood / Math.max(1, r.hands)).toFixed(1) })}`, w, "body", `stats-${m.id}`);
+    }
+    para(T("Melds laid: {n}", { n: platform.careerMelds() }), w, "muted", "stats-melds");
+  }
+  const hands = platform.handHistory();
+  if (!hands.length) para(T("Finish a hand to see its score here."), w, "muted");
+  for (const hand of hands) {
+    const mode = MODES.find((m) => m.id === hand.mode)!;
+    const label = `${T(mode.name)} · ${T("Round {n} over", { n: hand.round })} · ${nameFor(hand.winner)} +${hand.pointsAwarded}`;
+    button({ id: `hand-${hand.id}`, text: label, act: () => { app.historyId = hand.id; show("hand", "btn-hand-back"); } }, w);
+  }
+}
+
+function handScreen(w: number): void {
+  const hand = platform.handHistory().find((h) => h.id === app.historyId);
+  button({ id: "btn-hand-back", text: T("Back"), act: () => show("history", app.historyId ? `hand-${app.historyId}` : "btn-history-back") }, w);
+  if (!hand) return;
+  const mode = MODES.find((m) => m.id === hand.mode)!;
+  heading("h2", `${T(mode.name)} · ${T("Round {n} over", { n: hand.round })}`, w, "hand-h");
+  para(`${nameFor(hand.winner)} +${hand.pointsAwarded}`, w, "body", "hand-award");
+  scoreTable(w, hand, hand.target);
+}
+
+function scoreTable(w: number, b: Breakdown, target: number): void {
+  const word = (t: string): number => Math.max(...t.split(" ").map((x) => textWidth(x, "cell-head"))) + 24;
+  const c2 = Math.min(w * 0.32, Math.max(w * 0.22, word(T("Deadwood"))));
+  const c3 = Math.min(w * 0.36, Math.max(w * 0.26, word(T("Match score"))));
+  const c1 = w - c2 - c3;
+  ui.column("results-table", () => {
+    scoreRow(w, [c1, c2, c3], "res-head", [T("Player"), T("Deadwood"), T("Match score")], "cell-head");
+    for (let p = 0; p < b.deadwood.length; ++p) {
+      scoreRow(w, [c1, c2, c3], `res-${p}`, [nameFor(p) + (p === b.winner ? " ★" : ""), String(b.deadwood[p]), `${b.totals[p]} / ${target}`], p === 0 ? "you-strong" : "cell");
+    }
+    ui.column("res-reason", () => para(reasonLine(b), w - 20, "muted"), { style: "score-row", width: w });
+  }, { spacing: 0, width: w });
+}
+
+/** Why the hand ended and how its points came about, for the score table. */
+function reasonLine(b: Breakdown): string {
+  if (b.reason === "knock") return T("Reason: a knock. The lower deadwood scores the difference.");
+  if (b.reason === "gin") return T("Reason: gin. The knocker scores the other deadwood plus a 25 bonus.");
+  if (b.reason === "undercut") return T("Reason: an undercut. The other seat scores the difference plus a 25 bonus.");
+  if (b.ruleset === "rummy500") {
+    return b.reason === "player_out"
+      ? T("Reason: a player emptied their hand. Laid melds scored; every card left in a hand counts against its owner.")
+      : T("Reason: the deck ran out. Laid melds scored; every card left in a hand counts against its owner.");
+  }
+  if (b.ruleset === "gin" && b.reason === "deck_exhausted") return T("Reason: the deck ran out. No points are scored.");
+  return b.reason === "player_out"
+    ? T("Reason: a player emptied their hand. Points = sum of opponents’ deadwood.")
+    : T("Reason: the deck ran out. Points = sum of opponents’ deadwood minus winner’s own.");
+}
+
+function scoreRow(w: number, widths: [number, number, number], id: string, cells: string[], cls: string): void {
+  ui.row(id, () => {
+    for (let col = 0; col < widths.length; ++col) {
+      const width = widths[col]!;
+      ui.column(`${id}-${col}`, () => para(cells[col]!, width - 10, cls), { width });
+    }
+  }, { style: "score-row", width: w, spacing: 0 });
+}
+
 function resultsScreen(w: number, L: Layout): void {
   const s = app.session;
   if (!s || !s.resultSummary) return;
@@ -550,27 +645,7 @@ function resultsScreen(w: number, L: Layout): void {
   if (!ui.preferences().highContrast && !L.short) ui.column("results-still", () => ui.widget("", { role: "none", size: { width: w, height: Math.min(180, w * 0.36) } }), { style: "results-still", width: w });
   heading("h2", r.phase === "matchOver" ? T("Match over") : T("Round {n} over", { n: b.round }), w, "results-h");
   para(resultsHeadline(), w, "body", "results-headline");
-  // the score table
-  // columns wide enough for their headings' longest word (no word broken mid-letter)
-  const word = (t: string): number => Math.max(...t.split(" ").map((x) => textWidth(x, "cell-head"))) + 24;
-  const c2 = Math.max(w * 0.22, word(T("Deadwood"))), c3 = Math.max(w * 0.26, word(T("Match score")), word(T("Score")));
-  const c1 = w - c2 - c3;
-  const tRow = (id: string, cells: string[], cls: string): void => {
-    ui.row(id, () => {
-      ui.column(`${id}-a`, () => para(cells[0]!, c1 - 20, cls), { width: c1 });
-      ui.column(`${id}-b`, () => para(cells[1]!, c2 - 10, cls), { width: c2 });
-      ui.column(`${id}-c`, () => para(cells[2]!, c3 - 20, cls), { width: c3 });
-    }, { style: "score-row", width: w, spacing: 0 });
-  };
-  ui.column("results-table", () => {
-    tRow("res-head", [T("Player"), T("Deadwood"), T("Match score")], "cell-head");
-    for (let p = 0; p < s.state.players; ++p) {
-      tRow(`res-${p}`, [nameFor(p) + (p === b.winner ? " ★" : ""), String(b.deadwood[p]), `${b.totals[p]} / ${s.state.targetScore}`], p === s.humanSeat ? "you-strong" : "cell");
-    }
-    ui.column("res-reason", () => para(b.reason === "player_out"
-      ? T("Reason: a player emptied their hand. Points = sum of opponents’ deadwood.")
-      : T("Reason: the deck ran out. Points = sum of opponents’ deadwood minus winner’s own."), w - 20, "muted"), { style: "score-row", width: w });
-  }, { spacing: 0, width: w });
+  scoreTable(w, b, s.state.targetScore);
   app.lastUnlocked.forEach((k, i) => {
     const a = Content.ACHIEVEMENTS.find((x) => x.key === k);
     if (!a) return;
@@ -587,8 +662,9 @@ function resultsScreen(w: number, L: Layout): void {
     else if (e && e.length) {
       heading("h3", T("Leaderboard"), w, "lb-h");
       ui.column("lb-table", () => {
-        tRow("lb-head", ["#", T("Player"), T("Score")], "cell-head");
-        e.forEach((row, i) => tRow(`lb-${i}`, [String(row.rank), row.name || T("Player"), String(row.score)], "cell"));
+        const widths: [number, number, number] = [w * 0.15, w * 0.60, w * 0.25];
+        scoreRow(w, widths, "lb-head", ["#", T("Player"), T("Score")], "cell-head");
+        e.forEach((row, i) => scoreRow(w, widths, `lb-${i}`, [String(row.rank), row.name || T("Player"), String(row.score)], "cell"));
       }, { spacing: 0, width: w });
       para(T("Personal bests are kept in your save."), w, "muted");
     }

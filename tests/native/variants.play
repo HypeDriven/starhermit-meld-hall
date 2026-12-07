@@ -1,0 +1,67 @@
+# The Practice rule choices on a desktop (1366 x 768): gin (Knock in the tray, melds hidden), Rummy 500 with two jokers
+# (target 500, the score line) and the faceless deck, each started from the mode select and left through the pause menu.
+# viewport 1366x768
+until 600 Daily Challenge
+frames 10
+click =Play
+until 120 Choose a mode
+frames 10
+click =Practice
+frames 10
+click =Classic
+frames 10
+click =Gin
+frames 20
+save variants-gin
+click =Start
+until 300 Draw deck
+frames 60
+expect Knock
+expect first to 50 points
+expect melds stay hidden
+click =Draw deck
+frames 30
+click =Hint
+frames 20
+click =Pause
+until 60 Resume
+click =Leave match
+until 120 Resume match
+click =Resume match
+until 300 Draw deck
+frames 30
+click =Pause
+until 60 Resume
+click =Leave match
+until 120 Resume match
+frames 10
+click =Play
+until 120 Choose a mode
+frames 10
+click =Practice
+frames 10
+click =Gin
+frames 10
+click =Rummy 500
+frames 10
+click =No jokers
+frames 10
+click =Two jokers
+frames 10
+click =Standard deck
+frames 10
+click =Faceless deck
+frames 20
+save variants-rummy500
+click =Start
+until 300 Draw deck
+frames 60
+expect first to 500 points
+expect Laid melds score
+click =Draw deck
+frames 30
+click =Pause
+until 60 Resume
+click =Leave match
+until 120 Resume match
+frames 10

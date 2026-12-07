@@ -70,6 +70,13 @@ write('journey-1.play', [
   ...playMatch(st1, 1, { saveResults: 'journey', tapDeck: '=Deck' }),
   'expect Round 1 over', 'click =Next round', 'until 600 Round 2', 'frames 30', 'save journey-round-2',
   'click =Pause', 'until 60 Resume', 'frames 10', 'save pause', 'click =Leave match', 'until 120 Daily Challenge', 'frames 10',
+  // the finished round is in Hand History, with the statistics above it
+  'click =Hand History', 'until 120 Journey · Round 1 over', 'expect Statistics', 'expect Melds laid', 'frames 10',
+  'click Journey · Round 1 over', 'until 120 Deadwood', 'expect Match score', 'save journey-saved-hand',
+  'click =Back', 'until 120 Journey · Round 1 over',
+  // leaving mid-match saved round 2: the title resumes it
+  'click =Back', 'until 120 Daily Challenge', 'expect Resume match', 'click =Resume match', 'until 300 Round 2', 'frames 10', 'save journey-resumed',
+  'click =Pause', 'until 60 Resume', 'click =Leave match', 'until 120 Resume match',
 ]);
 
 // 2. The Full Hall challenge (four players) on a phone, to the match's end; the sheets and pause on the way.

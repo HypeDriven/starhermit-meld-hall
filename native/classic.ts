@@ -10,22 +10,28 @@ import { loadClassic } from "starhermit:script";
 for (const f of ["src/rules.js", "src/content.js", "src/session.js", "src/store.js"]) loadClassic(f);
 
 // -- The shapes this client reads -------------------------------------------------
+export type Ruleset = "classic" | "rummy500" | "gin";
+export interface RuleOptions { ruleset: Ruleset; jokers: number; faceless: boolean; oklahoma: boolean }
 export type Phase = "draw" | "act" | "roundOver" | "matchOver";
 export interface Meld { cards: number[]; kind: "set" | "run"; owner: number }
 export interface Hand { cards: number[]; melds: number[] }
 export interface Breakdown {
-  winner: number; reason: "player_out" | "deck_exhausted"; deadwood: number[]; pointsAwarded: number; totals: number[]; round: number;
+  winner: number; reason: "player_out" | "deck_exhausted" | "knock" | "gin" | "undercut"; ruleset?: Ruleset; deadwood: number[]; pointsAwarded: number; totals: number[]; round: number;
+}
+export interface HandRecord extends Breakdown {
+  id: string; mode: Session["mode"]; finishedAt: number; target: number;
 }
 export interface State {
   version: string; seed: number; tick: number; players: number; targetScore: number; round: number; phase: Phase; turn: number;
   deck: number[]; discardPile: number[]; hands: Hand[]; table: Meld[]; scores: number[]; roundBreakdown: Breakdown | null;
-  invalidActions: number[]; terminalReason: string | null; matchWinner?: number; lastCommandId: string | null;
+  invalidActions: number[]; terminalReason: string | null; rules?: RuleOptions; knockLimit?: number; mustUse?: number | null; matchWinner?: number; lastCommandId: string | null;
 }
 export type Action =
-  | { type: "draw"; source: "deck" | "discard" }
+  | { type: "draw"; source: "deck" | "discard"; index?: number }
   | { type: "meld"; cards: number[] }
   | { type: "layoff"; card: number; meld: number }
-  | { type: "discard"; card: number };
+  | { type: "discard"; card: number }
+  | { type: "knock"; card: number };
 export type Command = Action & { id?: string; player?: number };
 export interface GameEvent { type: string; player?: number; kind?: string; source?: string; meld?: number; round?: number }
 export interface Theme { id: string; name: string; felt: string; wood: string; wall: string; accent: string; cardBack: string; keyLight: number; fill: number }
@@ -42,9 +48,9 @@ export interface Summary {
 }
 export interface SessionEvent { type: string; reason?: string; events?: GameEvent[]; command?: Command; ai?: boolean; lesson?: string; summary?: Summary }
 export interface Session {
-  mode: "learn" | "journey" | "daily" | "practice" | "challenge";
+  mode: "learn" | "journey" | "daily" | "practice" | "challenge" | "league";
   contentRef: (Partial<Stage> & Partial<Lesson> & Partial<Challenge> & { id: string; theme?: string }) | null;
-  humanSeat: number; aiDifficulty: number; allowUndo: boolean; undoStack: string[]; aiTimer: unknown; aiPaused?: boolean;
+  humanSeat: number; aiDifficulty: number; aiSkill: number; leagueChange: "up" | "down" | null; allowUndo: boolean; undoStack: string[]; aiTimer: unknown; aiPaused?: boolean;
   state: State; resultSummary: Summary | null; lessonDone: boolean;
   on(fn: (e: SessionEvent) => void): void;
   legal(): Action[];
@@ -54,17 +60,21 @@ export interface Session {
   nextRound(): { ok: boolean };
   scheduleAI(): void;
 }
+/** A match in progress (src/session.js Session.snapshot): what resuming rebuilds the session from. */
+export interface SavedMatch { v: 1; mode: Session["mode"]; savedAt: number; [k: string]: unknown }
 export interface Progress {
   journeyUnlocked: number; journeyCleared: Record<string, boolean>; masteryCleared: number;
   dailiesPlayed: Record<string, boolean>; achievements: Record<string, boolean>;
-  career: { melds: number; rounds: number; winStreak: number; bestStreak: number }; lastDailySeed: number | null;
+  career: { melds: number; rounds: number; winStreak: number; bestStreak: number }; lastDailySeed: number | null; handHistory: HandRecord[]; savedMatch: SavedMatch | null; league: { tier: number; wins: number; losses: number };
+  /** Per mode: hands finished, go-outs, points scored, and the player's leftover deadwood summed (absent in older saves). */
+  stats?: Partial<Record<Session["mode"], { hands: number; goOuts: number; points: number; deadwood: number }>>;
 }
 export interface Settings { captions: boolean; haptics: boolean; colorPalette: string; leftHanded: boolean; tutorialSeen: Record<string, boolean>; [k: string]: unknown }
 export interface Options { captions: boolean; haptics: boolean; colorPalette: string; leftHanded: boolean; tutorialSeen: Record<string, boolean> }
 
 interface RulesApi {
   RANKS: string[]; SUIT_GLYPHS: string[];
-  rankOf(id: number): number; suitOf(id: number): number; cardValue(id: number): number; cardName(id: number): string;
+  isJoker(id: number): boolean; rankOf(id: number): number; suitOf(id: number): number; cardValue(id: number): number; cardName(id: number): string;
   meldKind(ids: number[]): "set" | "run" | null;
   deadwood(hand: Hand): number;
   verifyReplay(env: Replay): { ok: boolean; reason?: string };
@@ -75,8 +85,9 @@ interface ContentApi {
 }
 interface SessionApi {
   startLearn(i: number): Session; startJourney(i: number): Session; startDaily(now: number): Session;
-  startPractice(o: { players?: number; targetScore?: number; aiDifficulty?: number; seed?: number }): Session;
-  startChallenge(id: string): Session;
+  startPractice(o: { players?: number; targetScore?: number; aiDifficulty?: number; seed?: number; ruleset?: Ruleset; jokers?: number; faceless?: boolean; oklahoma?: boolean }): Session;
+  startChallenge(id: string): Session; startLeague(tier: number): Session; LEAGUE_TIERS: number; LEAGUE_STEP: number;
+  restoreSession(snap: SavedMatch): Session | null; saveMatch(s: Session | null): void;
   loadSettings(): Settings; saveSettings(s: Settings): void;
   loadProgress(): Progress; saveProgress(p: Progress): void;
   applyResultToProgress(p: Progress, s: Session): string[];

@@ -16,7 +16,7 @@ lay off onto anyone's melds, discard, and be the one holding nothing when the ha
 | Genre | Turn-based rummy-family card game, single-player vs. AI |
 | Players | 2–4 seats; the human always holds seat 0, the rest are AI in local play |
 | Session | One round 2–4 min; a match to the target score 5–15 min |
-| Platforms | StarHermit engine script game (engine 1.55.0, host API 1.55, `engine.minor=55`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop and phones, portrait and landscape |
+| Platforms | StarHermit engine script game (engine 1.58.0, host API 1.58, `engine.minor=58`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop and phones, portrait and landscape |
 | Rendering | The card table on `starhermit:scene` (three.js-like 3D) behind an immediate-mode `starhermit:ui` layer (HUD, rails, action tray, the hand as card buttons, dialogs) |
 | Networking | None of its own. The platform (player, cloud save, settings, leaderboards, clock) through `starhermit:platform` / `starhermit:storage`; `score-script.js` is the platform script (leaderboard posting) |
 
@@ -24,7 +24,7 @@ lay off onto anyone's melds, discard, and be the one holding nothing when the ha
 
 | Path | Responsibility |
 |---|---|
-| `starhermit.txt` | Manifest: name, owner, `server=score-script.js`, cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.55.0, minor 32, capabilities platform/storage/clipboard), `control.*` keys, `engine.group.*` and `engine.gamepad.*` |
+| `starhermit.txt` | Manifest: name, owner, `server=score-script.js`, cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.58.0, minor 58, capabilities platform/storage/clipboard), `control.*` keys, `engine.group.*` and `engine.gamepad.*` |
 | `index.html`, `starhermit-files.json` | The engine's web loader and file index, written by `npm run package` (never edited by hand) |
 | `native/main.ts` | Entry module: screen flow, the session's events (sounds, captions, announcements, sparks, results), commands from the tray/hand/chips/keys/pads/table taps, hints, undo, AI pacing on the fixed-step clock, results posting, lifecycle |
 | `native/screens.ts` | Every screen and dialog on `starhermit:ui`: title, mode select, play (HUD, rails or sheets, tray, hand), pause and Settings dialogs, How to Play, results; captions, hint line and toast |
@@ -46,7 +46,7 @@ lay off onto anyone's melds, discard, and be the one holding nothing when the ha
 | `assets/*.webp` | Authored images: hall key art, results still, card-back art (baked into `backs.webp`) |
 | `sfx/` | 17 Opus clips, `manifest.txt` (canonical), `manifest.json` (generator input), `manifest.md` |
 | `tests/` | `run.js` (rules/content/session, 52 tests), `store.test.mjs`, `i18n.test.mjs`, `native.mjs` (+ `native/*.play`) |
-| `tools/` | `package-web.mjs`, `css.mjs` + `ui-style.css`, `bake-textures.mjs`, `gen-plays.mjs`, `browser-play.mjs` |
+| `tools/` | `add-strings.mjs` (adds locale keys from a batch), `bake-joker.mjs` (the joker face, `assets/textures/joker.png`), `package-web.mjs`, `css.mjs` + `ui-style.css`, `bake-textures.mjs`, `gen-plays.mjs`, `browser-play.mjs` |
 | `coverart.png`, `cover.jpg`, `icon.png` | Platform art |
 
 ---
@@ -118,7 +118,7 @@ Owner of every rule below: `src/rules.js`.
 
 ### Cards and board
 
-Cards are integers `0..51`; `rankOf(id) = id % 13` (0 = Ace … 12 = King), `suitOf(id) = (id/13)|0`
+Cards are integers `0..51` (52 and 53 are the optional jokers); `rankOf(id) = id % 13` (0 = Ace … 12 = King), `suitOf(id) = (id/13)|0`
 over the original suits `clover, diamond, heart, spire` (`♣ ♦ ♥ ♠`). Values (`cardValue`):
 Ace = 1, 2–10 = pip value, J/Q/K = 10. State holds `deck`, `discardPile`, `hands[p].cards`,
 `table[]` (`{cards, kind, owner}`), `scores[]`, `phase`, `turn`, `round`, `tick`, `log`.
@@ -183,6 +183,37 @@ exhaustion with you holding 4 points of your own, the award would have been `18 
 `roundBreakdown` records `{winner, reason, deadwood[], pointsAwarded, totals[], round}` — it is
 exactly what the results table renders, so the score shown is never a re-derivation.
 
+### Rule variants
+
+`initialState(seed, opts)` takes `ruleset` (`classic` | `rummy500` | `gin`), `jokers` (0 or 2), `faceless` and
+`oklahoma`, kept in `state.rules` (a state without it is classic) and carried through `nextRound`; the session's
+`initial.options` records them, so replays and saved matches rebuild the same table. Practice is the only mode
+that chooses them (its Rules, Jokers and Deck selects); every other mode is classic with the standard deck.
+
+- **Jokers.** Ids 52 and 53, shuffled into the deck, worth 15 in a hand. A joker stands for any card in a set
+  (3–4 cards) or a run (3–13 cards, ace low), and a meld keeps at least two natural cards. Laying a joker off
+  uses the same test as any card (`canLayoff` asks whether meld + card is still a set or run). `allMelds(cards)`
+  lists every meld a hand can form (jokers choose their stand-ins) and `bestPartition(cards)` the arrangement
+  that leaves the least deadwood. A joker is the AI's last discard and always worth taking.
+- **Faceless deck.** Jacks, queens and kings are left out (40 cards, runs ace to ten).
+- **Rummy 500** (target 500, 2–4 seats). A meld or layoff adds the cards' values to the player's score at once; a
+  round ends when a hand is empty or the deck runs out, and every card left in any hand is then subtracted from
+  its owner (scores can fall below zero); `pointsAwarded` is the winner's net change. A player may take the
+  discard pile from any depth: `draw` with `source: 'discard'` and `index` takes that card and all above it, and
+  the card at `index` must be melded or laid off this turn (`mustUse`; `discard` answers `must_use_pickup`
+  while it can still be used). A pickup whose card could not be used at once is `pickup_unusable`; the top card
+  (no `index`) is free, as in the classic game.
+- **Gin** (two seats, hand 10, target from Practice). Melds stay hidden: `meld` and `layoff` answer
+  `no_meld_in_gin` / `no_layoff_in_gin`. After drawing, a player discards (`discard`) or knocks (`knock` with the
+  card to discard) when the other 10 cards' best arrangement leaves at most `knockLimit` deadwood (10;
+  Oklahoma gin: the first upcard's value, at most 10, set in `initialState`). A knock arranges and shows both
+  hands; unless it is gin (no deadwood) the other seat lays its deadwood off onto the knocker's melds; then the
+  deadwood is compared: the knocker scores the difference when lower (`knock`); gin scores the other deadwood
+  plus 25 (`gin`); an equal or lower count for the other seat is an undercut and scores that seat the
+  difference plus 25 (`undercut`). Two cards left in the stock end the hand with no points (`deck_exhausted`).
+  The AI draws the discard when it lowers its best deadwood, discards what leaves the least and knocks at the limit.
+- Joker gin and faceless gin are gin with the Jokers and Deck selects.
+
 ### Match end and tie-breaks
 
 Reaching `targetScore` sets `phase = 'matchOver'`, `terminalReason = 'target_score_reached'`,
@@ -211,7 +242,11 @@ when the top card shares a rank with two cards in hand, sits within two ranks of
 cards, or can be laid off immediately; otherwise it draws blind. On act it plays the largest
 available meld, then any layoff, then discards the card maximizing `cardValue * 2 − links`, where
 links counts rank matches (2) and near same-suit neighbours (1). Difficulty 1–3 changes only the
-think delay (`max(250, 900 − 200·difficulty)` ms), not the policy.
+think delay (`max(250, 900 − 200·difficulty)` ms), not the policy. A third argument, `skill` (0–4,
+default 4 = the policy above), is the league policy: when the policy would take the discard, a stable
+hash of seed, tick and seat makes a lower skill pass it up `(4 − skill) × 22` % of the time and draw
+blind instead (full strength wins about 95 % of matches against skill 0, 87 % against 1, 75 % against 2,
+65 % against 3), so identical state still gives an identical choice.
 
 ---
 
@@ -219,11 +254,19 @@ think delay (`max(250, 900 − 200·difficulty)` ms), not the policy.
 
 | Mode | Seats | Target | Seed | Undo | Ranked | Distinctive rule |
 |---|---|---|---|---|---|---|
-| Practice | 2–4 (chosen) | 30/50/100 | random | yes | no | The only mode with the setup panel: seats, target, AI difficulty 1–3 |
+| Practice | 2–4 (chosen; gin 2) | 15/30/50/100, default 50 (Rummy 500: 500) | random | yes | no | The only mode with the setup panel: seats, target, AI difficulty 1–3, Rules (Classic, Rummy 500, Gin, Oklahoma Gin), Jokers, Deck |
 | Journey | 2 → 3 → 4 by band | 40 + 15·band (+20 on mastery) | per-stage constant | no | no | 40 authored stages, auto-advance on a match win |
 | Daily | 3 | 75 | UTC day | no | yes | Identical deal worldwide; the badge shows the day resolved from server time |
 | Challenge | 2 or 4 | 40–60 | per-challenge constant | no | no | Three authored constraints (see below) |
+| League | 2 | 50 | random | no | no | Five tiers (Bronze, Silver, Gold, Platinum, Diamond); tier *t* plays the AI at `skill` *t* |
 | Learn | 2 | 15–30 | per-lesson constant | no | no | Completes on a required action, not on winning |
+
+**Leagues.** League starts a two-seat match to 50 against the AI at the player's tier. Two match wins
+(a tier's `wins`, reset by a loss) promote one tier; two match losses in a row (`losses`, reset by a
+win) drop one, never below Bronze; Diamond cannot be left by winning. The standing is
+`progress.league` `{ tier, wins, losses }` (merge keeps the higher tier, then the higher `wins`); the
+mode screen shows it as "Silver League · 1/2 wins", and the results headline announces a promotion
+or a drop. Reaching Diamond grants `diamond_league`. League matches save and resume like the others.
 
 **Journey curve** (`makeStage`). Stage *n* (1-indexed): seats 2 for stages 1–10, 3 for 11–25,
 4 for 26–40; AI difficulty rises at stages 13 and 25; every fifth stage is a *Mastery* stage with
@@ -239,7 +282,7 @@ and the theme rotates through the five palettes by band. Tutorial flags fire at 
 `ch_crowd` (four seats). Their goal text is shown in the objective bar and in the rail.
 
 **Achievements** (idempotent, granted in `applyResultToProgress`): `first_out`, `meld_master`
-(25 career melded cards), `streak_3`, `mastery_20`, `long_game` (100 rounds). Career counters,
+(25 career melded cards), `streak_3`, `mastery_20`, `diamond_league`, `long_game` (100 rounds). Career counters,
 unlocks and cleared stages persist under `meldhall.save.v1` with a djb2 checksum; a failed
 checksum silently falls back to defaults rather than loading a tampered save.
 
@@ -305,13 +348,16 @@ Screens are drawn every frame by `native/screens.ts`; focus goes to each screen'
   lamp glow on detailed looks (static under reduced motion); Play (primary), Daily Challenge with the
   day, Journey with the stages unlocked (n/40), Learn, How to Play, Settings, Sign in with StarHermit
   (signed out) and Invite a friend (signed in), the profile line.
-- **Mode select:** the five modes (the chosen one outlined) with its description, expected duration
-  and ranking; Practice shows Players (2/3/4), Target score (30/50/100) and AI difficulty selects,
-  Challenge a challenge select; Back / Start.
+- **Mode select:** the six modes (the chosen one outlined) with its description, expected duration
+  and ranking; Practice shows Players (2/3/4), Target score (15/30/50/100; 15 is a two-minute match) and AI difficulty selects,
+  Challenge a challenge select, League its standing line; Back / Start. Practice's second row of selects
+  is Rules, Jokers and Deck (see Rule variants). In gin the tray's Meld and Lay off give way to Knock; in Rummy 500
+  a Take from {card} button appears while a deeper pile card could be used at once.
 - **Play:** the HUD (objective, turn and deck badges, the score badge, ☰ progress, ⏸ pause, ⋯ status),
   the Objective / Progress rail and the Table (meld chips) / Scores rail, the action tray with key
   hints, and the hand strip of paper card buttons (52 × 72, rank over suit glyph, red suits in the
   palette's red). The hint line (5 s) and sound captions (1.8 s) show above the tray.
+- **Hand History:** open from the title by touch, pointer, or keyboard. The 24 latest finished hands are listed by mode, round, winner, and points awarded. Open a hand to see each seat’s deadwood and match score, the match target, and how the round ended. The history lives in the existing progress save and merges by hand ID across devices. Above the list, Statistics shows per mode the hands finished, go-outs, points scored and average deadwood left in hand, and the career count of melds laid (`progress.stats`, merged by the larger count across devices).
 - **Results:** the results still (hidden in high contrast and in short landscape), "Round N over" / "Match over", the
   headline, the score table (player, deadwood, match score / target, ★ for the round winner, the
   reason), unlocked achievements, the leaderboard line (signed in, finished matches), the Daily's
@@ -628,7 +674,7 @@ weight without changing the silhouette.
   in-game help.
 - **`comparePlayers` elapsed-time tie-break is nominal.** Ticks are shared across seats, so the
   comparison falls through to stable seat order.
-- **No mid-match save.** Leaving a match discards it; only settings, career stats and unlocks persist.
+- **Match in progress.** Every move (and leaving the match) saves it as `progress.savedMatch` (the seat state, replay commands and the mode's content; `Session.snapshot`, `restoreSession`); a finished match or round clears it, lessons never save. The title offers Resume match while one exists; it rebuilds the session and the AI carries on. A save from another device merges in only when this device has none and it is under a day old. Settings, career stats, unlocks and completed hands persist.
 - **Undo can rewind past a round boundary's intent.** It rewinds to the last human draw phase, which
   after a `nextRound` is the first turn of the new round rather than the end of the previous one.
 - **Port differences (StarHermit engine).** The synthesized fallback blips that played while a sample
@@ -674,3 +720,11 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
 On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+
+## Engine 1.57.0
+
+Graphics Options offer Auto and Custom. The table requests visual effects from the runtime’s current graphics level, with the player’s Custom choices applied by the runtime. Auto uses the new dynamic-resolution behavior for untimed frames on phones and other devices without GPU timings. Performance data sharing is controlled in Options › Online.
+
+## Engine 1.58.0
+
+Targets engine 1.58.0 (host API minor 58). The indoor hall table keeps its single key light, tuned bloom and sharp card focus without adopting 1.58's outdoor sky, rain, lens-flare, near-field bokeh or cascaded shadow additions.

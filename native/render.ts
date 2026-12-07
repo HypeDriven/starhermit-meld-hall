@@ -147,6 +147,7 @@ function cardMat(p: MatParams, glossy = false): MeshStandardMaterial | MeshLambe
 // -- card geometry: one per card face (and per theme back), its top UVs in the atlas -------------
 const FACE_ATLAS = { cols: 13, rows: 4, w: 3328, h: 1472 };
 const BACK_ATLAS = { cols: 5, rows: 1, w: 1280, h: 368 };
+const JOKER_ATLAS = { cols: 1, rows: 1, w: 256, h: 368 };   // assets/textures/joker.png: the two jokers share one face
 /** The atlas UV for (u, v) of cell (col, row), 1 px inside the cell's edges. */
 function atlasUv(a: typeof FACE_ATLAS, col: number, row: number, u: number, v: number): [number, number] {
   const x = col * 256 + 1 + u * 254, y = row * 368 + 1 + (1 - v) * 366;
@@ -182,19 +183,21 @@ function roundCard(a: typeof FACE_ATLAS, col: number, row: number): BufferGeomet
 let faceGeos = new Map<number, BufferGeometry>();
 let backGeo: BufferGeometry | null = null;
 let faceMats: Material[] = [];
+let jokerMats: Material[] = [];
 let backMats: Material[] = [];
 function faceGeo(id: number): BufferGeometry {
   let g = faceGeos.get(id);
   if (!g) {
-    const col = id % 13, row = (id / 13) | 0;
-    g = look!.detailed ? roundCard(FACE_ATLAS, col, row) : boxCard(FACE_ATLAS, col, row);
+    const joker = id >= 52, atlas = joker ? JOKER_ATLAS : FACE_ATLAS;
+    const col = joker ? 0 : id % 13, row = joker ? 0 : (id / 13) | 0;
+    g = look!.detailed ? roundCard(atlas, col, row) : boxCard(atlas, col, row);
     faceGeos.set(id, g);
   }
   return g;
 }
 /** The card materials for the current look: [face, side] on rounded cards, the box's six slots (face on +y) otherwise. */
 function cardMaterials(): void {
-  for (const m of new Set([...faceMats, ...backMats])) m.dispose();
+  for (const m of new Set([...faceMats, ...jokerMats, ...backMats])) m.dispose();
   for (const g of faceGeos.values()) g.dispose();
   faceGeos = new Map();
   if (backGeo) backGeo.dispose();
@@ -204,7 +207,9 @@ function cardMaterials(): void {
   const face = cardMat({ map: faceTex, roughness: 0.55 }, true);
   const backSide = cardMat({ color: new Color("#e8e2d0"), roughness: 0.7 });
   const backTop = cardMat({ map: backTex, roughness: 0.5 }, true);
+  const jokerFace = cardMat({ map: image("assets/textures/joker.png"), roughness: 0.55 }, true);
   faceMats = look!.detailed ? [face, side] : [side, side, face, side, side, side];
+  jokerMats = look!.detailed ? [jokerFace, side] : [side, side, jokerFace, side, side, side];
   backMats = look!.detailed ? [backTop, backSide] : [backSide, backSide, backTop, backSide, backSide, backSide];
 }
 
@@ -364,7 +369,7 @@ export function sync(state: State, selection: number[]): void {
   cardMeshes = []; pickMeshes = []; markers = [];
   info.clear();
   const addCard = (cardId: number, x: number, z: number, zone: CardInfo["zone"], index: number, faceUp: boolean): Mesh<Material | Material[]> => {
-    const mesh = new Mesh(faceUp ? faceGeo(cardId) : backGeo!, faceUp ? faceMats : backMats);
+    const mesh = new Mesh(faceUp ? faceGeo(cardId) : backGeo!, faceUp ? (cardId >= 52 ? jokerMats : faceMats) : backMats);
     mesh.position.set(x, CARD_Y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

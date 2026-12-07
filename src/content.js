@@ -176,6 +176,7 @@
     { key: 'meld_master', title: N('Meld Master'), text: N('Play 25 melds across your career.') },
     { key: 'streak_3', title: N('Hat Trick'), text: N('Win three matches in a row.') },
     { key: 'mastery_20', title: N('Hall Regular'), text: N('Clear 20 journey mastery stages.') },
+    { key: 'diamond_league', title: N('Diamond Table'), text: N('Reach the Diamond League.') },
     { key: 'long_game', title: N('Marathon Table'), text: N('Play 100 rounds in total (any assists).') },
   ];
 

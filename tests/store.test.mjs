@@ -59,3 +59,52 @@ test('options: only valid values are kept; the browser build\'s settings keys ar
   for (const k of Store.OPTION_KEYS) assert.ok(Store.BROWSER_KEYS.includes(k), k);
   for (const k of ['music', 'graphics', 'ui.language', 'highContrast']) assert.ok(Store.BROWSER_KEYS.includes(k), k);
 });
+
+test('deeper statistics: per-mode go-outs, points, deadwood; older saves load; merge keeps the larger', () => {
+  const finish = (p, mode, won, reason, deadwood, points) => {
+    const s = Session.startPractice({ seed: 1 });
+    s.mode = mode;
+    s.resultSummary = { phase: 'roundOver', humanWon: won, breakdown: { winner: won ? 0 : 1, reason, deadwood, pointsAwarded: points, totals: [0, 0], round: 1 } };
+    Session.applyResultToProgress(p, s);
+  };
+  const p = Store.normalize({ journeyUnlocked: 3, career: { melds: 4, rounds: 2, winStreak: 0, bestStreak: 0 } });
+  assert.deepEqual(p.stats, {}, 'an older save has no stats and still loads');
+  finish(p, 'practice', true, 'player_out', [0, 17], 17);
+  finish(p, 'practice', false, 'player_out', [9, 0], 9);
+  finish(p, 'daily', true, 'deck_exhausted', [3, 8], 5);
+  assert.deepEqual(p.stats.practice, { hands: 2, goOuts: 1, points: 17, deadwood: 9 });
+  assert.deepEqual(p.stats.daily, { hands: 1, goOuts: 0, points: 5, deadwood: 3 }, 'a deck-out win is not a go-out');
+  const q = Store.normalize(Store.unwrap(Store.wrap(p)));
+  assert.deepEqual(q.stats, p.stats, 'survives the save envelope');
+  const other = { stats: { practice: { hands: 5, goOuts: 0, points: 1, deadwood: 2 }, bogus: { hands: 9 }, journey: { hands: -1, goOuts: 'x' } } };
+  const m = Store.mergeProgress(p, other);
+  assert.deepEqual(m.stats.practice, { hands: 5, goOuts: 1, points: 17, deadwood: 9 });
+  assert.deepEqual(m.stats.journey, { hands: 0, goOuts: 0, points: 0, deadwood: 0 }, 'invalid counters are dropped');
+  assert.equal(m.stats.bogus, undefined);
+  assert.deepEqual(Store.mergeProgress(other, p).stats, m.stats, 'merge is order-free');
+});
+
+test('finished hands retain the exact score breakdown and merge without duplicating old entries', () => {
+  const p = Store.normalize({ journeyUnlocked: 2 });
+  const s = Session.startPractice({ seed: 42, players: 2, targetScore: 50 });
+  s.state.lastCommandId = 'finish';
+  const breakdown = { winner: 0, reason: 'player_out', deadwood: [0, 17], pointsAwarded: 17, totals: [17, 0], round: 1 };
+  s.resultSummary = { phase: 'roundOver', humanWon: true, breakdown };
+  Session.applyResultToProgress(p, s);
+  const [hand] = Store.normalize(Store.unwrap(Store.wrap(p))).handHistory;
+  assert.deepEqual(hand, { ...breakdown, id: '16-finish', mode: 'practice', finishedAt: hand.finishedAt, target: 50, ruleset: 'classic' });
+  const local = { handHistory: [hand, { id: 'bad' }] };
+  const remote = { handHistory: Array.from({ length: 25 }, (_, i) => ({ ...hand, id: `other-${i}`, finishedAt: hand.finishedAt - i - 1 })).concat(hand) };
+  const merged = Store.mergeProgress(local, remote).handHistory;
+  assert.equal(merged.length, 24);
+  assert.deepEqual(merged[0], hand);
+  assert.equal(merged.filter((h) => h.id === hand.id).length, 1);
+  assert.deepEqual(Store.mergeProgress(remote, local).handHistory, merged);
+});
+
+test('league standing: cleaned, and the better one wins a merge', () => {
+  assert.deepEqual(Store.normalize({ league: { tier: 9, wins: -1, losses: 'x' } }).league, { tier: 4, wins: 0, losses: 0 });
+  const m = Store.mergeProgress({ league: { tier: 1, wins: 1, losses: 0 } }, { league: { tier: 2, wins: 0, losses: 0 } });
+  assert.deepEqual(m.league, { tier: 2, wins: 0, losses: 0 });
+  assert.equal(Store.normalize(null).savedMatch, null);
+});

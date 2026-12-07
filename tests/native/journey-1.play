@@ -175,3 +175,25 @@ save pause
 click =Leave match
 until 120 Daily Challenge
 frames 10
+click =Hand History
+until 120 Journey · Round 1 over
+expect Statistics
+expect Melds laid
+frames 10
+click Journey · Round 1 over
+until 120 Deadwood
+expect Match score
+save journey-saved-hand
+click =Back
+until 120 Journey · Round 1 over
+click =Back
+until 120 Daily Challenge
+expect Resume match
+click =Resume match
+until 300 Round 2
+frames 10
+save journey-resumed
+click =Pause
+until 60 Resume
+click =Leave match
+until 120 Resume match

@@ -66,6 +66,9 @@ function importLegacy(): void {
 
 // --- session.js's localStorage ---------------------------------------------------------------
 let progress: Progress = Store.normalize(null);
+export function modeStats(): NonNullable<Progress["stats"]> { return progress.stats ?? {}; }
+export function careerMelds(): number { return progress.career.melds; }
+export function handHistory(): readonly Progress["handHistory"][number][] { return progress.handHistory; }
 let dirty = false;
 const local = {
   getItem(key: string): string | null {

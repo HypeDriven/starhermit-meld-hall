@@ -394,5 +394,163 @@ test('session: injected timers pace the AI', function () {
   assert.strictEqual(s.state.phase, 'act', 'the AI drew');
 });
 
+test('session: a snapshot restores the same match, which plays on', function () {
+  const sess = Session.startJourney(0);
+  assert.ok(sess.command({ type: 'draw', source: 'deck' }).ok);
+  const snap = JSON.parse(JSON.stringify(sess.snapshot()));
+  const back = Session.restoreSession(snap);
+  assert.strictEqual(Rules.hashState(back.state), Rules.hashState(sess.state));
+  assert.strictEqual(back.mode, 'journey');
+  assert.strictEqual(back.commands.length, sess.commands.length);
+  const hand = back.state.hands[0].cards;
+  assert.ok(back.command({ type: 'discard', card: hand[0] }).ok);
+  assert.strictEqual(Session.restoreSession({ v: 1, mode: 'learn', initial: {}, state: '{}' }), null);
+  assert.strictEqual(Session.restoreSession({ v: 1, mode: 'practice', initial: { seed: 1, options: {} }, state: '{bad' }), null);
+});
+
+test('league: two wins promote, two losses relegate; skill tiers are stable and ordered', function () {
+  const p = JSON.parse(JSON.stringify(Session.DEFAULT_PROGRESS));
+  function matchEnd(winnerSeat) {
+    const sess = Session.startLeague(p.league.tier);
+    assert.strictEqual(sess.aiSkill, p.league.tier);
+    sess.resultSummary = { phase: 'matchOver', humanWon: winnerSeat === 0, matchWinner: winnerSeat, breakdown: { winner: winnerSeat, reason: 'player_out', deadwood: [0, 5], pointsAwarded: 5, totals: [50, 10], round: 3 } };
+    sess.state.hands[0].melds = [];
+    Session.applyResultToProgress(p, sess);
+    return sess;
+  }
+  assert.strictEqual(matchEnd(0).leagueChange, null);
+  assert.strictEqual(matchEnd(0).leagueChange, 'up');
+  assert.deepStrictEqual(p.league, { tier: 1, wins: 0, losses: 0 });
+  matchEnd(1); assert.strictEqual(matchEnd(1).leagueChange, 'down');
+  assert.strictEqual(p.league.tier, 0);
+  matchEnd(1); matchEnd(1); assert.strictEqual(p.league.tier, 0, 'Bronze cannot fall');
+  const play = function (seed, k0, k1) {
+    let s = Rules.initialState(seed, { players: 2, targetScore: 50 }), n = 0;
+    while (s.phase !== 'matchOver' && n < 3000) {
+      if (s.phase === 'roundOver') { s = Rules.applyCommand(s, { id: 'n' + n++, player: 0, type: 'nextRound' }).state; continue; }
+      const q = s.turn, c = Rules.aiChoose(s, q, q === 0 ? k0 : k1);
+      c.player = q; c.id = 'c' + n++; s = Rules.applyCommand(s, c).state;
+    }
+    return s.matchWinner;
+  };
+  let wins = 0;
+  for (let i = 1; i <= 30; ++i) { if (play(i, 4, 0) === 0) ++wins; if (play(i, 0, 4) === 1) ++wins; }
+  assert.ok(wins >= 45, 'full strength beats the weakest tier (' + wins + '/60)');
+  assert.deepStrictEqual(Rules.aiChoose(Rules.initialState(5, {}), 0, 2), Rules.aiChoose(Rules.initialState(5, {}), 0, 2));
+});
+
+/* ---------- variants: jokers, faceless, Rummy 500, gin ---------- */
+function playOut(seed, opts) {
+  let s = Rules.initialState(seed, opts), n = 0;
+  const cmds = [];
+  while (s.phase !== 'matchOver' && n < 6000) {
+    let c;
+    if (s.phase === 'roundOver') c = { type: 'nextRound', player: 0 };
+    else { c = Rules.aiChoose(s, s.turn, 4); c.player = s.turn; }
+    c.id = 'v' + n++;
+    const r = Rules.applyCommand(s, c);
+    assert.ok(r.ok, JSON.stringify(c) + ' ' + r.reason);
+    cmds.push(c); s = r.state;
+    const all = [].concat.apply([], s.hands.map(function (h) { return h.cards; }).concat(s.table.map(function (t) { return t.cards; }), [s.deck, s.discardPile]));
+    assert.strictEqual(new Set(all).size, all.length, 'no card is duplicated or lost');
+  }
+  return { state: s, cmds: cmds };
+}
+test('jokers: wild in sets and runs, never alone, 54 cards in the deck', function () {
+  assert.strictEqual(Rules.isSet([0, 13, 52]), true);
+  assert.strictEqual(Rules.isSet([0, 52, 53]), false, 'a set keeps two natural cards');
+  assert.strictEqual(Rules.isRun([4, 52, 6]), true);
+  assert.strictEqual(Rules.isRun([4, 5, 52, 53]), true);
+  assert.strictEqual(Rules.isRun([4, 17, 52]), false, 'two suits');
+  assert.strictEqual(Rules.canLayoff(52, [4, 5, 6]), true);
+  assert.strictEqual(Rules.canLayoff(7, [4, 52, 6]), true);
+  assert.strictEqual(Rules.canLayoff(9, [4, 52, 6]), false);
+  assert.strictEqual(Rules.cardValue(52), 15);
+  assert.strictEqual(Rules.initialState(3, { jokers: 2 }).deck.length + 21 + 0 * 1, 54);
+  const s = Rules.initialState(3, { jokers: 2 });
+  assert.ok([].concat(s.deck, s.discardPile, s.hands[0].cards, s.hands[1].cards).includes(52));
+});
+test('faceless deck: no J, Q or K', function () {
+  const s = Rules.initialState(9, { faceless: true });
+  const all = [].concat(s.deck, s.discardPile, s.hands[0].cards, s.hands[1].cards);
+  assert.strictEqual(all.length, 40);
+  assert.ok(all.every(function (c) { return c % 13 < 10; }));
+});
+test('best partition: melds and the deadwood left', function () {
+  const r = Rules.bestPartition([0, 13, 26, 5, 6, 7, 21, 11]);
+  assert.strictEqual(r.melds.length, 2);
+  assert.deepStrictEqual(r.rest.slice().sort(function (a, b) { return a - b; }), [11, 21]);
+  assert.strictEqual(r.deadwood, 10 + 9);
+  assert.strictEqual(Rules.bestPartition([0, 13, 52]).deadwood, 0, 'a joker completes the set');
+});
+test('Rummy 500: laid melds score at once, deep pickup must be used, round nets the hand', function () {
+  const s = Rules.initialState(5, { ruleset: 'rummy500', targetScore: 500 });
+  assert.strictEqual(s.targetScore, 500);
+  let t = JSON.parse(JSON.stringify(s));
+  t.hands[0].cards = [1, 14, 27, 40, 8, 20, 33, 47, 3, 30];
+  t.hands[1].cards = [2, 15, 28, 41, 9, 22, 35, 48, 4, 31];
+  t.discardPile = [5, 18, 31, 44, 9 + 0];
+  t.deck = [50, 51, 49];
+  let r = Rules.applyCommand(t, { id: 'a1', player: 0, type: 'draw', source: 'deck' });
+  assert.ok(r.ok);
+  t = r.state;
+  r = Rules.applyCommand(t, { id: 'a2', player: 0, type: 'meld', cards: [1, 14, 27] });
+  assert.ok(r.ok);
+  assert.strictEqual(r.state.scores[0], 2 * 3, 'three 2s score 6');
+  // deep pickup: only when its card can be used
+  let u = JSON.parse(JSON.stringify(s));
+  u.hands[0].cards = [0, 13, 7, 8, 9, 20, 33, 47, 3, 30];
+  u.discardPile = [26, 18, 32, 44, 11];
+  const legal = Rules.legalActions(u, 0).filter(function (a) { return a.index !== undefined; });
+  assert.ok(legal.some(function (a) { return a.index === 0; }), 'the 26 (an ace) completes a set');
+  r = Rules.applyCommand(u, { id: 'b1', player: 0, type: 'draw', source: 'discard', index: 0 });
+  assert.ok(r.ok); assert.strictEqual(r.state.discardPile.length, 0); assert.strictEqual(r.state.mustUse, 26);
+  const bad = Rules.applyCommand(r.state, { id: 'b2', player: 0, type: 'discard', card: 7 });
+  assert.strictEqual(bad.reason, 'must_use_pickup');
+  const gone = Rules.applyCommand(u, { id: 'b3', player: 0, type: 'draw', source: 'discard', index: 1 });
+  assert.strictEqual(gone.reason, 'pickup_unusable');
+  const cl = Rules.initialState(5, {});
+  cl.discardPile.push(cl.deck.pop());
+  assert.strictEqual(Rules.applyCommand(cl, { id: 'b4', player: 0, type: 'draw', source: 'discard', index: 0 }).reason, 'bad_index');
+});
+test('gin: hidden melds, knock under the limit, undercut and gin bonuses', function () {
+  const s = Rules.initialState(4, { ruleset: 'gin', players: 4 });
+  assert.strictEqual(s.players, 2, 'gin is a two-seat game');
+  assert.strictEqual(s.knockLimit, 10);
+  const acts = Rules.legalActions(Object.assign({}, s, { phase: 'act' }), 0);
+  assert.ok(!acts.some(function (a) { return a.type === 'meld' || a.type === 'layoff'; }));
+  // a knock: seat 0 holds 7-8-9 clubs, 3 spades x3 and a 4 spare plus an ace, seat 1 holds nothing useful
+  let t = JSON.parse(JSON.stringify(s));
+  t.phase = 'act'; t.turn = 0;
+  t.hands[0].cards = [6, 7, 8, 2, 15, 28, 39, 0, 13, 26, 51];
+  t.hands[1].cards = [9, 22, 35, 12, 25, 38, 5, 19, 44, 3];
+  let r = Rules.applyCommand(t, { id: 'g1', player: 0, type: 'knock', card: 51 });
+  assert.ok(r.ok, r.reason);
+  assert.strictEqual(r.state.roundBreakdown.reason, 'gin');
+  assert.strictEqual(r.state.roundBreakdown.winner, 0);
+  assert.ok(r.state.roundBreakdown.pointsAwarded >= 25);
+  assert.strictEqual(r.state.table.length >= 3, true, 'the melds are shown');
+  // too much deadwood to knock
+  t.hands[0].cards = [6, 20, 34, 2, 15, 41, 39, 0, 13, 26, 51];
+  assert.strictEqual(Rules.applyCommand(t, { id: 'g2', player: 0, type: 'knock', card: 51 }).reason, 'deadwood_too_high');
+  assert.strictEqual(Rules.applyCommand(Rules.initialState(4, {}), { id: 'g3', player: 0, type: 'knock', card: 0 }).reason, 'not_act_phase');
+  // Oklahoma: the upcard sets the limit
+  const o = Rules.initialState(4, { ruleset: 'gin', oklahoma: true });
+  assert.strictEqual(o.knockLimit, Math.min(10, Rules.cardValue(o.discardPile[0])));
+});
+test('every variant plays out cleanly and its replay verifies', function () {
+  const variants = [
+    { jokers: 2 }, { faceless: true, jokers: 2 }, { ruleset: 'rummy500', targetScore: 500, jokers: 2, players: 3 },
+    { ruleset: 'gin' }, { ruleset: 'gin', oklahoma: true }, { ruleset: 'gin', jokers: 2, faceless: true },
+  ];
+  for (const v of variants) {
+    const opts = Object.assign({ players: 2, targetScore: v.ruleset === 'gin' ? 40 : 30 }, v);
+    const run = playOut(11, opts);
+    const env = Rules.buildReplay({ seed: 11, options: opts }, run.cmds, run.state);
+    const out = Rules.verifyReplay(env);
+    assert.ok(out.ok, JSON.stringify(v) + ' ' + out.reason);
+  }
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

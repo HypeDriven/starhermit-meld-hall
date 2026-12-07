@@ -35,11 +35,15 @@ import * as render from "./render.ts";
 import { drawScreens } from "./screens.ts";
 import { applyTokens, initStyles } from "./style.ts";
 
-export type Screen = "title" | "mode" | "play" | "results" | "help";
-export type ModeId = "practice" | "journey" | "daily" | "challenge" | "learn";
+export type Screen = "title" | "mode" | "play" | "results" | "help" | "history" | "hand";
+export type ModeId = "practice" | "journey" | "daily" | "challenge" | "league" | "learn";
 export const PLAYERS = [2, 3, 4];
-export const TARGETS = [30, 50, 100];
+export const TARGETS = [15, 30, 50, 100];
 export const DIFFICULTIES = [N("Relaxed"), N("Regular"), N("Sharp")];
+/** Practice's rule choices: the ruleset (Oklahoma gin is gin with the upcard's knock limit), the jokers and the deck. */
+export const RULESETS = [N("Classic"), N("Rummy 500"), N("Gin"), N("Oklahoma Gin")];
+export const JOKERS = [N("No jokers"), N("Two jokers")];
+export const DECKS = [N("Standard deck"), N("Faceless deck")];
 
 export const app = {
   screen: "title" as Screen,
@@ -56,7 +60,7 @@ export const app = {
   focusIdx: 0,
   pendingMode: "practice" as ModeId,
   modeDetailFull: false,
-  practice: { players: 0, target: 1, difficulty: 0 },
+  practice: { players: 0, target: 2, difficulty: 0, ruleset: 0, jokers: 0, deck: 0 },
   challenge: 0,
   /** Compact layouts: the progress / status sheets (index.html .rail.open). */
   railLeft: false,
@@ -65,6 +69,7 @@ export const app = {
   lb: null as platform.Posted | "posting" | null,
   /** The Daily's board: undefined loading, null none. */
   dailyEntries: undefined as platform.Row[] | null | undefined,
+  historyId: null as string | null,
   caption: null as { key: string; until: number } | null,
   toast: null as { text: () => string; until: number } | null,
   /** The last hint (announced, and shown over the tray for a while). */
@@ -149,9 +154,12 @@ export function startPendingMode(): void {
   if (m === "practice") {
     attachSession(Sess.startPractice({
       players: PLAYERS[app.practice.players], targetScore: TARGETS[app.practice.target], aiDifficulty: app.practice.difficulty + 1,
+      ruleset: (["classic", "rummy500", "gin", "gin"] as const)[app.practice.ruleset], oklahoma: app.practice.ruleset === 3,
+      jokers: app.practice.jokers * 2, faceless: app.practice.deck === 1,
     }));
   } else if (m === "journey") startJourney();
   else if (m === "daily") startDaily();
+  else if (m === "league") attachSession(Sess.startLeague(progress().league.tier));
   else if (m === "challenge") attachSession(Sess.startChallenge(Content.CHALLENGES[app.challenge]?.id ?? "ch_speed"));
   else if (m === "learn") startLearn();
 }
@@ -195,6 +203,9 @@ export function objectiveText(): string {
   const c = s.contentRef;
   if (s.mode === "learn" && c) return `${T(c.title!)} — ${T(c.text!)}`;
   if (s.mode === "challenge" && c) return `${T(c.title!)}: ${T(c.text!)}`;
+  const rules = s.state.rules?.ruleset;
+  if (rules === "gin") return T("Round {round} — first to {target} points. Knock with {limit} deadwood or less; melds stay hidden until a knock.", { round: s.state.round, target: s.state.targetScore, limit: s.state.knockLimit ?? 10 });
+  if (rules === "rummy500") return T("Round {round} — first to {target} points. Laid melds score; cards left in hand count against you.", { round: s.state.round, target: s.state.targetScore });
   return T("Round {round} — first to {target} points wins the match. Go out with an empty hand to win the round.", { round: s.state.round, target: s.state.targetScore });
 }
 
@@ -209,6 +220,11 @@ const REASONS: Record<string, string> = {
   no_such_meld: N("no such meld"),
   deck_empty: N("the deck is empty"),
   discard_empty: N("the discard pile is empty"),
+  no_meld_in_gin: N("in gin your melds stay hidden until you knock"),
+  no_layoff_in_gin: N("in gin you cannot lay off until a knock"),
+  deadwood_too_high: N("your deadwood is above the knock limit"),
+  must_use_pickup: N("use the card you took from the pile first"),
+  pickup_unusable: N("you could not use that card at once"),
   terminal_roundOver: N("the round has ended"),
   terminal_matchOver: N("the match has ended"),
 };
@@ -241,11 +257,13 @@ function onSessionEvent(s: Session, evt: SessionEvent): void {
       announce(T("Your turn. Draw a card."));
     }
     app.selection = app.selection.filter((c) => s.state.hands[s.humanSeat]!.cards.includes(c));
+    Sess.saveMatch(s);
     syncAll();
     // adaptive music rises with table size
     audio.setMusicIntensity(Math.min(1, s.state.table.length / 6));
   }
   if (evt.type === "roundOver" || evt.type === "matchOver") {
+    Sess.saveMatch(null);
     const p = Sess.loadProgress();
     const unlocked = Sess.applyResultToProgress(p, s);
     Sess.saveProgress(p);
@@ -266,6 +284,11 @@ export function syncAll(): void {
 // ------------------------------------------------------------------ actions
 export function legal(): ReturnType<Session["legal"]> { return app.session ? app.session.legal() : []; }
 export function doDraw(source: "deck" | "discard"): void { app.session?.command({ type: "draw", source }); haptic(); }
+export function doDrawDeep(index: number): void { app.session?.command({ type: "draw", source: "discard", index }); haptic(); }
+export function doKnock(): void {
+  if (app.selection.length === 1) app.session?.command({ type: "knock", card: app.selection[0]! });
+  haptic();
+}
 export function doMeld(): void {
   if (app.selection.length >= 3) app.session?.command({ type: "meld", cards: app.selection.slice() });
   haptic();
@@ -287,9 +310,10 @@ export function doUndo(): void { app.session?.undo(); }
 export function doHint(): void {
   const l = legal();
   if (!l.length) return;
-  const a = l.find((x) => x.type === "meld") || l.find((x) => x.type === "layoff") || l[0]!;
+  const a = l.find((x) => x.type === "knock") || l.find((x) => x.type === "meld") || l.find((x) => x.type === "layoff") || l[0]!;
   let msg: () => string;
-  if (a.type === "draw") msg = a.source === "deck" ? () => T("Hint: draw from the deck.") : () => T("Hint: draw from the discard pile.");
+  if (a.type === "knock") msg = () => T("Hint: knock by discarding {card}.", { card: Rules.cardName(a.card) });
+  else if (a.type === "draw") msg = a.source === "deck" ? () => T("Hint: draw from the deck.") : () => T("Hint: draw from the discard pile.");
   else if (a.type === "meld") {
     const cards = a.cards.map(Rules.cardName).join(", ");
     msg = Rules.meldKind(a.cards) === "set" ? () => T("Hint: meld {cards} (set).", { cards }) : () => T("Hint: meld {cards} (run).", { cards });
@@ -308,7 +332,15 @@ export function toggleCard(cardId: number): void {
 }
 export function resetCamera(): void { render.resetCamera(); }
 export function togglePause(): void { if (overlay() === "pause") closeOverlay(); else openOverlay("pause"); }
-export function leaveMatch(): void { goTitle(); }
+export function leaveMatch(): void { if (app.session) Sess.saveMatch(app.session); goTitle(); }
+export function savedMatch(): ReturnType<typeof Sess.loadProgress>["savedMatch"] { return progress().savedMatch; }
+/** Rebuilds the saved match (a stale or unreadable save is dropped). */
+export function resumeMatch(): void {
+  const snap = savedMatch();
+  const s = snap ? Sess.restoreSession(snap) : null;
+  if (!s) { Sess.saveMatch(null); return; }
+  attachSession(s);
+}
 
 // ------------------------------------------------------------------ results
 function showResults(unlocked: string[]): void {
@@ -322,10 +354,21 @@ function showResults(unlocked: string[]): void {
   audio.play(r.phase === "matchOver" && r.matchWinner === s.humanSeat ? "matchWin" : r.humanWon ? "roundWin" : "roundLose");
   announce(resultsHeadline());
 }
+const LEAGUES = [N("Bronze"), N("Silver"), N("Gold"), N("Platinum"), N("Diamond")];
+export function leagueName(tier: number): string { return T(LEAGUES[Math.max(0, Math.min(LEAGUES.length - 1, tier))]!); }
+/** The title of the league standing, e.g. "Silver League · 1/2 wins to promote". */
+export function leagueLine(): string {
+  const lg = progress().league;
+  return T("{league} League · {wins}/{need} wins", { league: leagueName(lg.tier), wins: lg.wins, need: Sess.LEAGUE_STEP });
+}
 export function resultsHeadline(): string {
   const s = app.session!;
   const r = s.resultSummary!;
   const b = r.breakdown;
+  if (s.mode === "league" && s.leagueChange) {
+    const league = leagueName(progress().league.tier);
+    return s.leagueChange === "up" ? T("You are promoted to the {league} League!", { league }) : T("You drop to the {league} League.", { league });
+  }
   return r.humanWon
     ? T("You took the round! {points} points from deadwood.", { points: b.pointsAwarded })
     : (r.phase === "matchOver" && r.matchWinner !== s.humanSeat ? T("{name} wins the match.", { name: nameFor(r.matchWinner!) })
@@ -403,6 +446,8 @@ onAction((e) => {
     if (a === "cancel" && fresh()) {
       if (overlay()) closeOverlay();
       else if (app.screen === "help") helpBack();
+      else if (app.screen === "hand") show("history", app.historyId ? `hand-${app.historyId}` : "btn-history-back");
+      else if (app.screen === "history") show("title", "btn-history");
       else if (app.screen === "mode") show("title", "btn-play");
     }
     return;

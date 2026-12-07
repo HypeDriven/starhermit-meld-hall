@@ -73,8 +73,10 @@
     journeyUnlocked: 1, journeyCleared: {}, masteryCleared: 0,
     dailiesPlayed: {}, achievements: {},
     career: { melds: 0, rounds: 0, winStreak: 0, bestStreak: 0 },
-    lastDailySeed: null,
+    lastDailySeed: null, handHistory: [], savedMatch: null, league: { tier: 0, wins: 0, losses: 0 },
   };
+
+  const LEAGUE_TIERS = 5, LEAGUE_STEP = 2;   // tiers Bronze..Diamond; two match wins promote, two losses relegate
 
   /* ---------- session ---------- */
   function Session(opts) {
@@ -82,6 +84,8 @@
     this.contentRef = opts.content || null; // stage/lesson/challenge object
     this.humanSeat = 0;
     this.aiDifficulty = opts.aiDifficulty || 1;
+    this.aiSkill = opts.aiSkill === undefined ? 4 : opts.aiSkill;   // the AI policy tier (Rules.aiChoose skill)
+    this.leagueChange = null;              // 'up' | 'down' once a league match's result is applied
     this.allowUndo = opts.mode === 'practice';
     this.commands = [];                    // applied commands (replay)
     this.undoStack = [];                   // prior states (practice only)
@@ -94,6 +98,7 @@
         players: opts.players || 2,
         targetScore: opts.targetScore || 100,
         handSize: opts.handSize,
+        ruleset: opts.ruleset, jokers: opts.jokers, faceless: opts.faceless, oklahoma: opts.oklahoma,
       },
     };
     this.state = Rules.initialState(seed, this.initial.options);
@@ -166,7 +171,7 @@
     this.aiTimer = timers.set(function () {
       self.aiTimer = null;
       const p = self.state.turn;
-      const choice = Rules.aiChoose(self.state, p);
+      const choice = Rules.aiChoose(self.state, p, self.aiSkill);
       if (!choice) return;
       choice.player = p;
       choice.id = nextCmdId();
@@ -208,6 +213,37 @@
     }
   };
 
+  /* ---------- a match in progress ---------- */
+  // The seat state, the replay commands and what the mode needs to rebuild the session (never a lesson).
+  Session.prototype.snapshot = function () {
+    return {
+      v: 1, mode: this.mode, content: this.contentRef, aiDifficulty: this.aiDifficulty, aiSkill: this.aiSkill,
+      initial: this.initial, state: Rules.serialize(this.state), commands: this.commands.slice(-400),
+      savedAt: Date.now(),
+    };
+  };
+  function restoreSession(snap) {
+    if (!snap || snap.v !== 1 || !snap.initial || snap.mode === 'learn') return null;
+    try {
+      const o = snap.initial.options;
+      const s = new Session({
+        mode: snap.mode, content: snap.content, seed: snap.initial.seed, players: o.players,
+        targetScore: o.targetScore, handSize: o.handSize, aiDifficulty: snap.aiDifficulty, aiSkill: snap.aiSkill,
+        ruleset: o.ruleset, jokers: o.jokers, faceless: o.faceless, oklahoma: o.oklahoma,
+      });
+      s.state = Rules.deserialize(snap.state);
+      s.commands = Array.isArray(snap.commands) ? snap.commands.slice() : [];
+      return s;
+    } catch (_) { return null; }
+  }
+  /** Saves the session as the match to resume (cleared when the match is over or the session absent; a lesson leaves it alone). */
+  function saveMatch(session) {
+    if (session && session.mode === 'learn') return;
+    const p = Object.assign(JSON.parse(JSON.stringify(DEFAULT_PROGRESS)), loadJSON(SAVE_KEY, {}));
+    p.savedMatch = session && session.mode !== 'learn' && !session.isOver() ? session.snapshot() : null;
+    saveJSON(SAVE_KEY, p);
+  }
+
   /* ---------- mode factories ---------- */
   function startLearn(lessonIndex) {
     const lesson = Content.LESSONS[Math.max(0, Math.min(Content.LESSONS.length - 1, lessonIndex || 0))];
@@ -233,11 +269,21 @@
   function startPractice(opts) {
     opts = opts || {};
     const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 0xffffffff) >>> 0;
+    const rules = Rules.cleanRules(opts);
     return new Session({
       mode: 'practice', seed: seed,
-      players: opts.players || 2,
-      targetScore: opts.targetScore || 50,
+      players: rules.ruleset === 'gin' ? 2 : (opts.players || 2),
+      targetScore: rules.ruleset === 'rummy500' ? 500 : (opts.targetScore || 50),
       aiDifficulty: opts.aiDifficulty || 1,
+      ruleset: rules.ruleset, jokers: rules.jokers, faceless: rules.faceless, oklahoma: rules.oklahoma,
+    });
+  }
+  /** A league match: two seats, first to 50, against the AI policy of the player's tier (0-4). */
+  function startLeague(tier) {
+    const t = Math.max(0, Math.min(LEAGUE_TIERS - 1, tier | 0));
+    return new Session({
+      mode: 'league', seed: (Math.random() * 0xffffffff) >>> 0, players: 2, targetScore: 50,
+      aiDifficulty: 2, aiSkill: t,
     });
   }
   function startChallenge(id) {
@@ -249,12 +295,30 @@
   }
 
   /* ---------- progression ---------- */
+  function completedHand(session) {
+    const { winner, reason, deadwood, pointsAwarded, totals, round, ruleset } = session.resultSummary.breakdown;
+    return {
+      id: session.initial.seed.toString(36) + '-' + session.state.lastCommandId,
+      mode: session.mode, finishedAt: Date.now(), target: session.state.targetScore,
+      winner, reason, deadwood, pointsAwarded, totals, round, ruleset: ruleset || 'classic',
+    };
+  }
+
   function applyResultToProgress(progress, session) {
     const p = progress;
     const r = session.resultSummary;
     if (!r || !r.breakdown) return [];
+    p.handHistory.push(completedHand(session));
     const unlocked = [];
     p.career.rounds += 1;
+    // deeper statistics, by mode (absent in older saves)
+    p.stats = p.stats || {};
+    const row = p.stats[session.mode] = Object.assign({ hands: 0, goOuts: 0, points: 0, deadwood: 0 }, p.stats[session.mode]);
+    const hb = r.breakdown;
+    row.hands += 1;
+    if (r.humanWon && hb.reason === 'player_out') row.goOuts += 1;
+    if (hb.winner === session.humanSeat) row.points += Math.max(0, hb.pointsAwarded || 0);
+    row.deadwood += (hb.deadwood && hb.deadwood[session.humanSeat]) || 0;
     const melds = session.state.hands[session.humanSeat].melds;
     p.career.melds += melds.reduce(function (a, b) { return a + b; }, 0);
     function grant(key) {
@@ -263,6 +327,17 @@
     if (r.humanWon) grant('first_out');
     if (p.career.melds >= 25) grant('meld_master');
     if (p.career.rounds >= 100) grant('long_game');
+    if (r.phase === 'matchOver' && session.mode === 'league') {
+      const lg = p.league = Object.assign({ tier: 0, wins: 0, losses: 0 }, p.league);
+      if (r.matchWinner === session.humanSeat) {
+        lg.wins += 1; lg.losses = 0;
+        if (lg.wins >= LEAGUE_STEP && lg.tier < LEAGUE_TIERS - 1) { lg.tier += 1; lg.wins = 0; session.leagueChange = 'up'; }
+        if (lg.tier === LEAGUE_TIERS - 1) grant('diamond_league');
+      } else {
+        lg.losses += 1; lg.wins = 0;
+        if (lg.losses >= LEAGUE_STEP && lg.tier > 0) { lg.tier -= 1; lg.losses = 0; session.leagueChange = 'down'; }
+      }
+    }
     if (r.phase === 'matchOver') {
       if (r.matchWinner === session.humanSeat) {
         p.career.winStreak += 1;
@@ -285,9 +360,9 @@
   }
 
   return {
-    Session: Session,
+    Session: Session, restoreSession: restoreSession, saveMatch: saveMatch,
     startLearn: startLearn, startJourney: startJourney,
-    startDaily: startDaily, startPractice: startPractice, startChallenge: startChallenge,
+    startDaily: startDaily, startLeague: startLeague, LEAGUE_TIERS: LEAGUE_TIERS, LEAGUE_STEP: LEAGUE_STEP, startPractice: startPractice, startChallenge: startChallenge,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS, DEFAULT_PROGRESS: DEFAULT_PROGRESS,
     loadSettings: function () { return Object.assign({}, DEFAULT_SETTINGS, loadJSON(SETTINGS_KEY, {})); },
     saveSettings: function (s) { saveJSON(SETTINGS_KEY, s); },
