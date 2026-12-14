@@ -153,7 +153,7 @@
     "favicon.png.ktx2": {"sha256": "d0f7fa913c171625a9a4d85a2bc5d60d772149f0b992b9eb667b73f665028ce3", "size": 87776},
     "icon.png": {"sha256": "a60a5cfb9cad35d34f877631ee64f3ff694199eefbcbd33099d34b95f6ee539e", "size": 8295},
     "icon.png.ktx2": {"sha256": "d0f7fa913c171625a9a4d85a2bc5d60d772149f0b992b9eb667b73f665028ce3", "size": 87776},
-    "index.html": {"sha256": "916046ab63295052d5d59ddb7329e7f48e17747a3cd4756a76917416f06851ec", "size": 1777},
+    "index.html": {"sha256": "230b17bbdcfb29e99b0f49fd9bab4031470da9a73128fc2c77e8aa0d47795f37", "size": 1777},
     "native/audio.ts": {"sha256": "7359da0ebb5c27a6c0e18f030887252d7d5a739a33e6de4004f51ed9986da481", "size": 6734},
     "native/classic.ts": {"sha256": "c9944b1d6ea613c6995990a46584e4cea83fb3d1549215b70b61448087988c7f", "size": 7313},
     "native/cursor.ts": {"sha256": "80c922f14ff20198c39cd33f2837ae24e019ce99e8876ec0eb6e6400240a6cdc", "size": 988},
@@ -189,7 +189,7 @@
     "src/rules.js": {"sha256": "7953fbda9d93edc3dc5f6eb7cd97fd6192c9e1032c86e97496cc55f41c1833bc", "size": 32378},
     "src/session.js": {"sha256": "84c659154fe70e5d6dd14d3e492559a86628c54ebe92dc908d11ce180da2b457", "size": 16524},
     "src/store.js": {"sha256": "7297e01415839e899ec3b29e70dc4fdda469cfee76732703700eecbb120e5561", "size": 10578},
-    "starhermit.txt": {"sha256": "a908244a597b00374a080c6de90255d678c18017712a9292c8fac3a2eaf70a25", "size": 2496}
+    "starhermit.txt": {"sha256": "aa044bada778fa0642124b8c3dc21960e84485a5ec503e00af877467427a8717", "size": 2496}
   },
   "excluded": ["LICENSE.md", "assets/localization/common.json", "assets/strings.json", "coverart.png", "node_modules/", "package-lock.json", "package.json", "publication.json", "sfx/manifest.md", "sfx/manifest.txt", "spec.md", "tests/", "todo.md", "tools/", "tsconfig.json"],
   "format": 1
