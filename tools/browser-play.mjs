@@ -181,7 +181,7 @@ for (const v of selectedViews) {
     await shot('results');
     if (!cdp) {
       await press('Next round');
-      await page.getByText(/Round 2/).first().waitFor({ timeout: 15000 });
+      await page.getByText(/Round 2/).first().waitFor({ timeout: 90000 });
       await shot('round-2');
     }
     reached = true;
