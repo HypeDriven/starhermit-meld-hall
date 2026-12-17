@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:03.976911+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-12-16T17:48:15.727126+00:00",
+    "coverArtUpdatedAt": "2026-12-17T18:08:58.914214+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,7 +22,7 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-12-16T17:48:15.713766+00:00",
+      "deployedAt": "2026-12-17T18:08:58.900124+00:00",
       "externalLaunchUrl": null,
       "engineVersion": "1.62.0",
       "deployWarning": null
@@ -36,10 +36,10 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-12-16T17:48:15.864Z",
-  "sourceCommit": "f2194990dd56dae7a86e8b4cd2f6a4d135989e8a",
-  "bytesReceived": 12337563,
-  "archiveSha256": "1389ab99dbadf1fce97b8d07588188fe4ebe94069c96c10849737327a2ebbac5",
+  "publishedAt": "2026-12-17T18:08:59.834Z",
+  "sourceCommit": "da0c7444460c9efcbacb625c17068cbc2dc203d9",
+  "bytesReceived": 12337497,
+  "archiveSha256": "9b4f7e4a34f79ea99a262454a7acc20b24e016e054370f31a8fd4f4a60b22b03",
   "indexSha256": "20ad07b6a16bc9ab0833c00522b7f3f3155e674b68688dfe3cce304939aa4935",
   "result": {
     "staged": false,
@@ -48,7 +48,7 @@
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 12337563,
+    "bytesReceived": 12337497,
     "mode": "replace",
     "filesRemoved": 0,
     "engineVersion": "1.62.0",
