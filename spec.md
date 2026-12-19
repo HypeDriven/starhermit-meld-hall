@@ -16,7 +16,7 @@ lay off onto anyone's melds, discard, and be the one holding nothing when the ha
 | Genre | Turn-based rummy-family card game, single-player vs. AI |
 | Players | 2–4 seats; the human always holds seat 0, the rest are AI in local play |
 | Session | One round 2–4 min; a match to the target score 5–15 min |
-| Platforms | StarHermit engine script game (engine 1.62.0, host API 1.62, `engine.minor=62`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop and phones, portrait and landscape |
+| Platforms | StarHermit engine script game (engine 1.72.0, host API 1.71, `engine.minor=71`): played natively by the StarHermit client and in browsers by the engine's web runtime; desktop and phones, portrait and landscape |
 | Rendering | The card table on `starhermit:scene` (three.js-like 3D) behind an immediate-mode `starhermit:ui` layer (HUD, rails, action tray, the hand as card buttons, dialogs) |
 | Networking | None of its own. The platform (player, cloud save, settings, leaderboards, clock) through `starhermit:platform` / `starhermit:storage`; `score-script.js` is the platform script (leaderboard posting) |
 
@@ -24,7 +24,7 @@ lay off onto anyone's melds, discard, and be the one holding nothing when the ha
 
 | Path | Responsibility |
 |---|---|
-| `starhermit.txt` | Manifest: name, owner, `server=score-script.js`, cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.62.0, minor 62, capabilities platform/storage/clipboard), `control.*` keys, `engine.group.*` and `engine.gamepad.*` |
+| `starhermit.txt` | Manifest: name, owner, `server=score-script.js`, cover, `launch=index.html`, `engine.*` (entry `native/main.ts`, version 1.72.0, minor 71, capabilities platform/storage/clipboard), `control.*` keys, `engine.group.*` and `engine.gamepad.*` |
 | `index.html`, `starhermit-files.json` | The engine's web loader and file index, written by `npm run package` (never edited by hand) |
 | `native/main.ts` | Entry module: screen flow, the session's events (sounds, captions, announcements, sparks, results), commands from the tray/hand/chips/keys/pads/table taps, hints, undo, AI pacing on the fixed-step clock, results posting, lifecycle |
 | `native/screens.ts` | Every screen and dialog on `starhermit:ui`: title, mode select, play (HUD, rails or sheets, tray, hand), pause and Settings dialogs, How to Play, results; captions, hint line and toast |
@@ -725,6 +725,6 @@ On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution a
 
 Graphics Options offer Auto and Custom. The table requests visual effects from the runtime’s current graphics level, with the player’s Custom choices applied by the runtime. Auto uses the new dynamic-resolution behavior for untimed frames on phones and other devices without GPU timings. Performance data sharing is controlled in Options › Online.
 
-## Engine 1.62.0
+## Engine 1.72.0
 
-Targets engine 1.62.0 (host API minor 62). The indoor hall table keeps its single key light, tuned bloom and sharp card focus without adopting the sky, rain, lens-flare, bokeh or cascaded-shadow additions of 1.58, and fits within the default 1.62 limits.
+Targets engine 1.72.0 (host API minor 71). The indoor hall table keeps its single key light, tuned bloom and sharp card focus without adopting the sky, rain, lens-flare, bokeh or cascaded-shadow additions of 1.58, and fits within the default limits. It sets `renderer.antialias` from the graphics settings, so vendor upscalers (on by default from 1.71) do not override the chosen anti-aliasing.
